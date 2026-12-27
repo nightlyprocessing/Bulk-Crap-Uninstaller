@@ -12,6 +12,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using UninstallTools;
 using UninstallTools.Factory;
@@ -28,6 +29,12 @@ namespace BCU_console
         private static void ShowHelp()
         {
             Console.WriteLine(@"BCU-console [help | /?] - Show help (this screen)
+
+BCU-console uninstall-strict file.bcul (/N | /U) - Preview or run a quiet machine uninstall.
+ Each enabled include must specify an exact RegistryKeyName. See doc/strict-uninstall.md.
+ Writes JSON to stdout. /N never launches an uninstaller. /U executes without prompting.
+ No interactive fallback or junk cleanup. Exit 0 for verified removal or a valid preview,
+ 1 for no matches, 87 for invalid input, 1603 for failure, 1641/3010 for MSI reboot.
 
 BCU-console uninstall [drive:][path]filename [/Q] [/U] [/V] [/N] [/J=<Level>] - Uninstall applications.
  [drive:][path]	– Specifies drive and directory of the uninstall list.
@@ -112,7 +119,8 @@ Return codes:
             Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
             Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
 
-            var isMachineReadable = GetFormatArgument(args) != null;
+            var strict = args.Length > 0 && args[0].Equals("uninstall-strict", StringComparison.OrdinalIgnoreCase);
+            var isMachineReadable = strict || GetFormatArgument(args) != null;
 
             try { Console.OutputEncoding = isMachineReadable ? new UTF8Encoding(false) : Encoding.Unicode; }
             catch (SystemException) { }
@@ -120,6 +128,13 @@ Return codes:
             _dataOutput = Console.Out;
             if (isMachineReadable)
                 Console.SetOut(Console.Error);
+
+            if (strict)
+            {
+                var report = StrictUninstall.RunCommand(args.Skip(1).ToArray());
+                _dataOutput.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                return report.ExitCode;
+            }
 
             var info = Assembly.GetExecutingAssembly();
             Console.WriteLine(info.FullName);
